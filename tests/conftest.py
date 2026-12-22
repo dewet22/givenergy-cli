@@ -22,3 +22,19 @@ def _isolate_givenergy_env(monkeypatch):
     """
     for key in [k for k in os.environ if k.startswith("GIVENERGY_")]:
         monkeypatch.delenv(key, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _isolate_capabilities_cache(monkeypatch, tmp_path):
+    """Point the TUI's capabilities cache at a per-test directory.
+
+    Without this, app tests read and write the developer's real cache, so
+    whether a test takes the warm or cold startup path depends on leftovers.
+    """
+    from givenergy_cli import capabilities_cache
+
+    monkeypatch.setattr(
+        capabilities_cache.platformdirs,
+        "user_cache_dir",
+        lambda _name: str(tmp_path / "cache"),
+    )
