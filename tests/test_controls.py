@@ -750,3 +750,30 @@ def test_failing_confirm_warns_once_when_writes_enabled(monkeypatch, caplog):
         asyncio.run(go())
     warnings = [r for r in caplog.records if "controls stay disabled" in r.message]
     assert len(warnings) == 1
+
+
+def test_unrecognised_model_warns_once(monkeypatch, caplog):
+    import logging
+
+    _seed_cache(_caps())
+
+    async def unknown_model(client, prior):
+        raise ValueError("unknown model code 0xf123")
+
+    monkeypatch.setattr(app_mod, "Client", _warm_client(unknown_model))
+
+    async def go():
+        app = app_mod.GivEnergyApp(
+            host="127.0.0.1", refresh_interval=3600, allow_writes=True
+        )
+        async with app.run_test() as pilot:
+            await pilot.pause(0.2)
+            app._periodic_refresh()
+            await pilot.pause(0.2)
+            app._periodic_refresh()
+            await pilot.pause(0.2)
+
+    with caplog.at_level(logging.WARNING, logger="givenergy_modbus"):
+        asyncio.run(go())
+    warnings = [r for r in caplog.records if "controls stay disabled" in r.message]
+    assert len(warnings) == 1

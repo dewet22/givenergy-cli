@@ -1193,10 +1193,15 @@ class GivEnergyApp(App):
                 )
         except ValueError as exc:
             # detect() raises this for a model code it doesn't recognise.
-            logger.warning(
-                "can't confirm the inverter's topology (%s) — controls stay disabled",
-                exc,
-            )
+            if not self._warned_unconfirmed:
+                self._warned_unconfirmed = True
+                logger.warning(
+                    "can't confirm the inverter's topology (%s) — controls stay "
+                    "disabled",
+                    exc,
+                )
+            else:
+                logger.debug("topology re-check failed: %r", exc)
         return False
 
     @work
