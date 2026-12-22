@@ -1036,6 +1036,12 @@ class GivEnergyApp(App):
         self._port = port
         self._redetect = redetect
         self._allow_writes = allow_writes
+        # A warm start paints from the cached topology before the hinted
+        # re-detect has confirmed it. Until it has, the cache may describe a
+        # different inverter than the one at this address, so write-enabled
+        # sessions hold back the controls (#98).
+        self._unconfirmed_topology: PlantCapabilities | None = None
+        self._warned_unconfirmed = False
         self.client = Client(host=host, port=port, **client_kwargs(features))
         self.refresh_interval = refresh_interval
         self.log_level = getattr(logging, log_level.upper(), logging.WARNING)
@@ -1092,6 +1098,9 @@ class GivEnergyApp(App):
         # Panels paint as soon as data lands — this tick only reads the plant
         # (no I/O), so it's safe to run alongside the serialised startup below.
         self.set_interval(1, self._update_panels)
+        # Startup owns the client until it's done: a manual refresh in the
+        # meantime is skipped rather than racing it with overlapping reads.
+        self._refreshing_since = datetime.now()
         try:
             await self.client.connect()
             cached = (
@@ -1106,8 +1115,15 @@ class GivEnergyApp(App):
                 # _record_refresh tolerates the partial (rather than aborting the
                 # branch) and the confirm always runs.
                 self.client.plant.capabilities = cached
-                await self.client.load_config()
-                await self._record_refresh(modbus_logger)
+                self._unconfirmed_topology = cached
+                try:
+                    await self.client.load_config()
+                    await self._record_refresh(modbus_logger)
+                except Exception:
+                    # Even a failed config read mustn't skip the confirm. (Not a
+                    # `finally`: a cancelled startup shouldn't probe on its way out.)
+                    await self._confirm_topology(cached, modbus_logger)
+                    raise
                 await self._confirm_topology(cached, modbus_logger)
             else:
                 # Cold start: full probe, then persist for next time.
@@ -1121,8 +1137,10 @@ class GivEnergyApp(App):
             modbus_logger.error(
                 "Startup failed: %r — will retry from periodic tick", exc
             )
-        self.set_interval(self.refresh_interval, self._periodic_refresh)
-        self.set_interval(1, self._tick_status_bar)
+        finally:
+            self._refreshing_since = None
+            self.set_interval(self.refresh_interval, self._periodic_refresh)
+            self.set_interval(1, self._tick_status_bar)
 
     async def _record_refresh(self, logger: logging.Logger) -> None:
         """Refresh and snapshot, tolerating a partial result (kept + flagged so
@@ -1139,16 +1157,20 @@ class GivEnergyApp(App):
 
     async def _confirm_topology(
         self, prior: PlantCapabilities, logger: logging.Logger
-    ) -> None:
+    ) -> bool:
         """Hinted re-detect against the cached prior. Adopt + re-persist a changed
         layout (and refresh against it); otherwise keep the prior. A probe failure
         keeps the prior — periodic refresh carries on.
 
         A hinted detect only re-confirms the addresses already in the prior, so it
         catches a *removed* or changed device but **not** a newly-added one — use
-        ``--redetect`` after adding hardware."""
+        ``--redetect`` after adding hardware.
+
+        Returns True when a changed layout was adopted (config and telemetry
+        already reloaded against it), False otherwise."""
         try:
             await self.client.detect(prior=prior)
+            self._unconfirmed_topology = None
         except PlantTopologyMismatch as exc:
             logger.warning(
                 "plant topology changed since last run — adopting new layout"
@@ -1157,10 +1179,30 @@ class GivEnergyApp(App):
             # and repaint against it so the UI isn't left on the stale topology.
             self.client.plant.capabilities = exc.actual
             capabilities_cache.save(self._host, self._port, exc.actual)
+            self._unconfirmed_topology = None
             await self.client.load_config()
             await self._record_refresh(logger)
+            return True
         except (CommunicationError, TimeoutError) as exc:
             logger.debug("topology re-check skipped: %r", exc)
+            if self._allow_writes and not self._warned_unconfirmed:
+                self._warned_unconfirmed = True
+                logger.warning(
+                    "couldn't confirm the inverter's topology yet — controls stay "
+                    "disabled until it is; retrying each refresh"
+                )
+        except ValueError as exc:
+            # detect() raises this for a model code it doesn't recognise.
+            if not self._warned_unconfirmed:
+                self._warned_unconfirmed = True
+                logger.warning(
+                    "can't confirm the inverter's topology (%s) — controls stay "
+                    "disabled",
+                    exc,
+                )
+            else:
+                logger.debug("topology re-check failed: %r", exc)
+        return False
 
     @work
     async def _periodic_refresh(self) -> None:
@@ -1182,6 +1224,13 @@ class GivEnergyApp(App):
                     return
                 finally:
                     self._reconnecting = False
+            if self._allow_writes and self._unconfirmed_topology is not None:
+                if await self._confirm_topology(
+                    self._unconfirmed_topology, logging.getLogger("givenergy_modbus")
+                ):
+                    return  # adopting a new layout already reloaded and refreshed
+                if not self.client.connected:
+                    return  # the failed confirm dropped the link; reconnect next tick
             if full:
                 await self.client.load_config()
             await self.client.refresh()
@@ -1235,7 +1284,13 @@ class GivEnergyApp(App):
         self.query_one(EnergyBalance).refresh_from(plant)
         self.query_one(InverterPanel).refresh_from(plant)
         self.query_one(BatteryPanel).refresh_from(plant)
-        self.query_one(ControlsPanel).refresh_from(plant)
+        if self._controls_ready():
+            self.query_one(ControlsPanel).refresh_from(plant)
+
+    def _controls_ready(self) -> bool:
+        """Read-only sessions paint controls from the cache straight away; a
+        write-enabled one waits until the topology has been confirmed."""
+        return not self._allow_writes or self._unconfirmed_topology is None
 
     def _tick_status_bar(self) -> None:
         status = self.query_one(ConnectionStatus)
@@ -1313,7 +1368,7 @@ class GivEnergyApp(App):
 
     @on(ControlsPanel.Apply)
     def _on_control_apply(self, message: ControlsPanel.Apply) -> None:
-        if not self._allow_writes:
+        if not self._allow_writes or not self._controls_ready():
             return
         # Freeze the control until the write resolves, so the 1 s read-back
         # doesn't briefly flip it back to the pre-write value.
@@ -1322,7 +1377,7 @@ class GivEnergyApp(App):
 
     @on(ControlsPanel.Dangerous)
     async def _on_control_dangerous(self, message: ControlsPanel.Dangerous) -> None:
-        if not self._allow_writes:
+        if not self._allow_writes or not self._controls_ready():
             return
         confirmed = await self.push_screen_wait(
             ConfirmModal(message.prompt, message.token)
