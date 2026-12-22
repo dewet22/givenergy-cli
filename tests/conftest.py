@@ -4,6 +4,12 @@ import os
 
 import pytest
 
+# Typer forces rich terminal output (ANSI styling) when GITHUB_ACTIONS,
+# FORCE_COLOR or PY_COLORS is set, which splits option names like `--capture`
+# across escape codes and breaks substring asserts on error output. typer reads
+# this at import time, so it has to be set before any test module imports it.
+os.environ["_TYPER_FORCE_DISABLE_TERMINAL"] = "1"
+
 
 @pytest.fixture(autouse=True)
 def _isolate_givenergy_env(monkeypatch):
