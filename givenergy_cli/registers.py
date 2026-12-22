@@ -152,12 +152,15 @@ async def _capture(
         error = f"connection failed: {exc!r} (no data captured)"
     finally:
         await client.close()
-    if failures and error is None:
+    if failures:
         failed = ", ".join(
             f"0x{f.device_address:02x} {f.request_type}({f.base_register})"
             for f in failures
         )
-        error = f"partial refresh — {len(failures)} read(s) failed: {failed}"
+        if error is None:
+            error = f"partial refresh — {len(failures)} read(s) failed: {failed}"
+        else:
+            error = f"{error}; earlier config read(s) failed: {failed}"
     return client.plant, error
 
 

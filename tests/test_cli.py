@@ -568,7 +568,7 @@ def _partial(plant, *failures):
     )
 
 
-def _capture_client(load_config_fails: bool, refresh_fails: bool):
+def _capture_client(load_config_fails: bool, refresh_fails: bool, refresh_raises=None):
     from givenergy_modbus.model.plant import Plant
 
     class _Client:
@@ -589,6 +589,8 @@ def _capture_client(load_config_fails: bool, refresh_fails: bool):
 
         async def refresh(self, **kw):
             type(self).refreshed = True
+            if refresh_raises is not None:
+                raise refresh_raises
             if refresh_fails:
                 raise _partial(self.plant, 120)
 
@@ -620,6 +622,24 @@ def test_snapshot_plant_reports_config_and_refresh_failures(monkeypatch):
     assert error is not None
     assert "2 read(s) failed" in error
     assert "HR(300)" in error and "HR(120)" in error
+
+
+def test_snapshot_plant_keeps_config_failures_when_refresh_fails(monkeypatch):
+    """A total telemetry failure still names the config reads that failed."""
+    import givenergy_cli.registers as registers
+    from givenergy_modbus.exceptions import RefreshFailed
+
+    client = _capture_client(
+        load_config_fails=True,
+        refresh_fails=False,
+        refresh_raises=RefreshFailed(
+            "all reads failed", failures=[], cause=ExceptionGroup("r", [TimeoutError()])
+        ),
+    )
+    monkeypatch.setattr(registers, "Client", client)
+    _, error = registers.snapshot_plant("127.0.0.1", 8899)
+    assert error is not None
+    assert "all register reads failed" in error and "HR(300)" in error
 
 
 def test_shell_requires_host_without_file():
