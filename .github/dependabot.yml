@@ -11,7 +11,7 @@ updates:
       interval: "weekly"
     open-pull-requests-limit: 5
     groups:
-      pip-direct:
+      uv-direct:
         patterns: ["*"]
     allow:
       - dependency-type: "direct"

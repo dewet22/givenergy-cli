@@ -58,18 +58,8 @@ hooks = [
 ]
 
 [[repos]]
-repo = "https://github.com/asottile/pyupgrade"
-rev = "v3.21.2"
-hooks = [
-  {
-    id = "pyupgrade",
-    args = ["--py313-plus"]
-  }
-]
-
-[[repos]]
 repo = "https://github.com/codespell-project/codespell"
-rev = "v2.4.2"
+rev = "v2.4.3"
 hooks = [
   { id = "codespell" }
 ]
@@ -86,7 +76,7 @@ repo = "https://github.com/astral-sh/ruff-pre-commit"
 rev = "v0.17.8"
 hooks = [
   {
-    id = "ruff",
+    id = "ruff-check",
     args = ["--fix"]
   },
   { id = "ruff-format" }
@@ -94,7 +84,7 @@ hooks = [
 
 [[repos]]
 repo = "https://github.com/pre-commit/mirrors-mypy"
-rev = "v2.0.0"
+rev = "v2.5.0"
 hooks = [
   {
     id = "mypy",
@@ -122,7 +112,7 @@ hooks = [
 
 [[repos]]
 repo = "https://github.com/astral-sh/uv-pre-commit"
-rev = "0.11.11"
+rev = "0.14.0"
 hooks = [
   { id = "uv-lock" }
 ]
