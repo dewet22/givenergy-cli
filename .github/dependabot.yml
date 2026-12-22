@@ -2,8 +2,11 @@ version: 2
 updates:
   # Python deps from pyproject.toml + uv.lock.
   # Restrict to direct deps so transitive churn doesn't generate update PRs.
-  - package-ecosystem: "pip"
+  # givenergy-modbus is pinned exactly and bumped by hand in its own PR.
+  - package-ecosystem: "uv"
     directory: "/"
+    ignore:
+      - dependency-name: "givenergy-modbus"
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
