@@ -8,7 +8,7 @@ authors = [{ name = "Dewet Diener", email = "givenergy-modbus@dewet.org" }]
 requires-python = ">=3.14,<4.0"
 dependencies = [
     "givenergy-modbus==2.17.0",
-    "typer>=0.25.1,<0.28.0",
+    "typer>=0.25.1,<0.30.0",
     "textual>=8.2.5,<9.0.0",
     "platformdirs>=4.9.6,<5.0.0",
     "pyyaml>=6.0.3",
@@ -31,7 +31,7 @@ givenergy-cli = "givenergy_cli.__main__:app"
 [dependency-groups]
 dev = [
     "pytest>=9.0.0,<10.0.0",
-    "ruff>=0.15.12,<0.16.0",
+    "ruff>=0.15.12,<0.18.0",
 ]
 
 [build-system]
