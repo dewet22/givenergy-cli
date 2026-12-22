@@ -9,6 +9,49 @@ generated at release time by `scripts/release.py generate`, which walks
 prefix. A per-commit `Changelog: <section>` or `Changelog: skip` git
 trailer overrides the automatic bucketing.
 
+## [1.9.0] - 2026-12-22
+
+### ✨ Added
+
+- add gated Gen 3 export limit command ([b2512b6](https://github.com/dewet22/givenergy-cli/commit/b2512b68171f6b1c8b35a5d6f1eff3c4c259fa60))
+
+### 🐛 Fixed
+
+- correct ruff PostToolUse hook matcher ([2c0a3c4](https://github.com/dewet22/givenergy-cli/commit/2c0a3c45728874bab5b8eab8edc2553fd6f3c886))
+- still refresh telemetry when a config read fails ([88da2f4](https://github.com/dewet22/givenergy-cli/commit/88da2f482a0c6caa0749456bdf075b2195125e33))
+- keep config read failures when the telemetry refresh fails ([9b5c9c8](https://github.com/dewet22/givenergy-cli/commit/9b5c9c8fd1d416b28f63741abaf2a7c9cf41164e))
+- hold write controls until the cached topology is confirmed ([1e6f2d6](https://github.com/dewet22/givenergy-cli/commit/1e6f2d6ba7806d05178e7f9e5e44e6c07f19b0ea))
+- keep the topology confirm retry from racing or crashing the TUI ([1e88a85](https://github.com/dewet22/givenergy-cli/commit/1e88a85e6061ef9d87336a2fe7990d70a628492c))
+- warn once for an unrecognised model during the topology confirm ([8f597a2](https://github.com/dewet22/givenergy-cli/commit/8f597a2eecbe657ad5b8d1eb0556f52209b3f429))
+
+### 🔧 Maintenance
+
+- bump actions/upload-artifact from 4.6.2 to 7.0.1 ([4896224](https://github.com/dewet22/givenergy-cli/commit/48962243bc822ec83a22140a3c5b6c527cf8b061))
+- bump softprops/action-gh-release from 3.0.0 to 3.0.1 ([4c2a8fc](https://github.com/dewet22/givenergy-cli/commit/4c2a8fc86659410df1149a2cc3d2201c812578f9))
+- bump actions/download-artifact from 4.3.0 to 8.0.1 ([5cd524b](https://github.com/dewet22/givenergy-cli/commit/5cd524baedc4ab108e643c2c92874c2860d25388))
+- bump astral-sh/setup-uv from 7.6.0 to 8.3.2 ([0d6b9e4](https://github.com/dewet22/givenergy-cli/commit/0d6b9e4d8e286cf77e17ec97b2d1c7b45bfdc19c))
+- drop the retired check-inbox.sh Stop hook ([1d743d7](https://github.com/dewet22/givenergy-cli/commit/1d743d772c6c6b075e6661697869cff4a297b997))
+- drop obsolete uv prerelease setting ([464bc44](https://github.com/dewet22/givenergy-cli/commit/464bc4406e96a864d57d358b4c8fd28464fb8459))
+- add review bar ([fd38d9a](https://github.com/dewet22/givenergy-cli/commit/fd38d9a28e9b2221fbb53b4031c3b5805c9877c2))
+- run lint and tests on pull requests ([eb879bf](https://github.com/dewet22/givenergy-cli/commit/eb879bf393d7ae7f65dbcfa87deb33e6ffa5ce3f))
+- switch Dependabot to the uv ecosystem and ignore givenergy-modbus ([fa25b95](https://github.com/dewet22/givenergy-cli/commit/fa25b953221fa47a028c859189b5bd0e82d8cbcb))
+- bump givenergy-modbus to 2.17.0 and widen typer to <0.28 ([6e32b55](https://github.com/dewet22/givenergy-cli/commit/6e32b559eb0cc62e5f91d501a8e31aa6a8b4e22c))
+- use setup-uv v8.3.2 in the tests workflow ([6b21160](https://github.com/dewet22/givenergy-cli/commit/6b2116097cf78693de50a5648233d0f0416a9b4c))
+- disable typer's forced terminal output under CI ([ab0f1fd](https://github.com/dewet22/givenergy-cli/commit/ab0f1fd44ef6f68e6cae33d013bc571811cf7837))
+- reword conftest comment that trips the type-comment hook ([d25879a](https://github.com/dewet22/givenergy-cli/commit/d25879ac8dbbf204cd05dba74d37ea88ab4b305b))
+- run check-ast and debug-statements hooks on Python 3.14 ([13d6e57](https://github.com/dewet22/givenergy-cli/commit/13d6e578587ee42cb4f6a9a47593a130a3f01753))
+- bump softprops/action-gh-release from 3.0.1 to 3.1.0 ([b63d7bb](https://github.com/dewet22/givenergy-cli/commit/b63d7bb182e21accb0b5d9510ae68830c53e7a74))
+- bump pypa/gh-action-pypi-publish from 1.14.0 to 1.14.3 ([4f9a4a4](https://github.com/dewet22/givenergy-cli/commit/4f9a4a48d6053d417ee041615940803c5d630db9))
+- bump actions/checkout from 6.0.3 to 7.0.1 ([52e9c01](https://github.com/dewet22/givenergy-cli/commit/52e9c018d2f98f630fac53af8353bba6266e7430))
+- adopt ruff 0.17 with an explicit lint rule set ([23f3bc1](https://github.com/dewet22/givenergy-cli/commit/23f3bc139961803621cffced3f19a8d267c3f340))
+- refresh prek hooks and tidy hook and Dependabot names ([4a93865](https://github.com/dewet22/givenergy-cli/commit/4a93865e1aa09d0de6eb6b72dd713fb4c33af7c4))
+- drop AGENTS.md rules now managed in global agent config ([9fa127b](https://github.com/dewet22/givenergy-cli/commit/9fa127b45a2b809efcf4129c326f2309781a1891))
+- bump actions/download-artifact from 8.0.1 to 8.0.2 ([6c2095c](https://github.com/dewet22/givenergy-cli/commit/6c2095c497d1ca886e2d98842c651ebbcba05789))
+- bump actions/upload-artifact from 7.0.1 to 7.0.2 ([3559a62](https://github.com/dewet22/givenergy-cli/commit/3559a62b4d1bfd7631ae0ef6108591ecdb826b77))
+- bump astral-sh/setup-uv from 8.3.2 to 10.4.2 ([2c6198c](https://github.com/dewet22/givenergy-cli/commit/2c6198cbf73b889eca9cedbec1f37e71b392fb47))
+- bump the uv-direct group with 6 updates ([84627ac](https://github.com/dewet22/givenergy-cli/commit/84627ac15ad59149b910c30219ae8e28df51910e))
+- isolate the capabilities cache per test ([b62b904](https://github.com/dewet22/givenergy-cli/commit/b62b90463ddb66b8e3aea657ce28c322f42fb887))
+
 ## [1.8.0] - 2026-07-10
 
 ### ✨ Added
