@@ -373,6 +373,10 @@ def _warm_client(confirm):
 
     class _Client(FakeClient):
         detect_priors: list = []
+        refresh_calls = 0
+
+        async def refresh(self, **kw):
+            type(self).refresh_calls += 1
 
         async def detect(self, *, prior=None, **kw):
             if prior is not None:
@@ -562,3 +566,187 @@ def test_readonly_warm_start_still_paints_controls_from_cache(monkeypatch):
             assert app.query_one("#enable-charge", Switch).disabled
 
     asyncio.run(go())
+
+
+def test_manual_refresh_during_startup_confirm_is_skipped(monkeypatch):
+    """A refresh requested while startup is still confirming must not issue a
+    second, overlapping hinted re-detect (the client cancels the first one,
+    which used to abort startup before the polling timers were installed)."""
+    _seed_cache(_caps())
+    release = asyncio.Event()
+
+    async def slow_confirm(client, prior):
+        await release.wait()
+        return prior
+
+    client_cls = _warm_client(slow_confirm)
+    monkeypatch.setattr(app_mod, "Client", client_cls)
+
+    async def go():
+        app = app_mod.GivEnergyApp(
+            host="127.0.0.1", refresh_interval=3600, allow_writes=True
+        )
+        async with app.run_test() as pilot:
+            await pilot.pause(0.1)
+            app._periodic_refresh()  # operator presses `r` mid-confirm
+            await pilot.pause(0.2)
+            assert len(client_cls.detect_priors) == 1
+            release.set()
+            await pilot.pause(0.2)
+            assert app._unconfirmed_topology is None
+            assert app._refreshing_since is None
+
+    asyncio.run(go())
+
+
+def test_unrecognised_model_on_confirm_retry_keeps_tui_running(monkeypatch):
+    """detect() raises ValueError for an unknown model code. On the periodic
+    retry that must not kill the worker (and the app); writes stay held."""
+    _seed_cache(_caps())
+
+    async def unknown_model(client, prior):
+        raise ValueError("unknown model code 0xf123")
+
+    monkeypatch.setattr(app_mod, "Client", _warm_client(unknown_model))
+
+    async def go():
+        app = app_mod.GivEnergyApp(
+            host="127.0.0.1", refresh_interval=3600, allow_writes=True
+        )
+        async with app.run_test() as pilot:
+            await pilot.pause(0.1)
+            app._periodic_refresh()
+            await pilot.pause(0.2)
+            app._update_panels()
+            await pilot.pause(0.1)
+            assert app.is_running
+            assert app._unconfirmed_topology is not None
+            assert not app.query("#enable-charge")
+
+    asyncio.run(go())
+
+
+def test_confirm_retry_that_drops_the_link_ends_the_tick(monkeypatch):
+    """A confirm that times out and leaves the client disconnected must not go
+    on to poll the closed connection in the same tick."""
+    _seed_cache(_caps())
+
+    async def drops_link(client, prior):
+        client.connected = False
+        raise TimeoutError
+
+    client_cls = _warm_client(drops_link)
+    monkeypatch.setattr(app_mod, "Client", client_cls)
+
+    async def go():
+        app = app_mod.GivEnergyApp(
+            host="127.0.0.1", refresh_interval=3600, allow_writes=True
+        )
+        async with app.run_test() as pilot:
+            await pilot.pause(0.2)
+            app.client.connected = True  # the reconnect at the top of the tick
+            before = client_cls.refresh_calls
+            app._periodic_refresh()
+            await pilot.pause(0.2)
+            assert client_cls.refresh_calls == before
+
+    asyncio.run(go())
+
+
+def test_adopted_mismatch_on_retry_refreshes_once(monkeypatch):
+    """Adopting a changed topology already reloads and refreshes; the tick
+    mustn't run a second telemetry sweep on top."""
+    from givenergy_modbus.exceptions import PlantTopologyMismatch
+
+    _seed_cache(_caps())
+    attempts = []
+
+    async def fails_then_mismatches(client, prior):
+        attempts.append(prior)
+        if len(attempts) == 1:
+            raise TimeoutError
+        raise PlantTopologyMismatch("changed", prior=prior, actual=_caps("HYBRID_3PH"))
+
+    client_cls = _warm_client(fails_then_mismatches)
+    monkeypatch.setattr(app_mod, "Client", client_cls)
+
+    async def go():
+        app = app_mod.GivEnergyApp(
+            host="127.0.0.1", refresh_interval=3600, allow_writes=True
+        )
+        async with app.run_test() as pilot:
+            await pilot.pause(0.2)
+            before = client_cls.refresh_calls
+            app._periodic_refresh()
+            await pilot.pause(0.2)
+            assert app._unconfirmed_topology is None
+            assert client_cls.refresh_calls == before + 1
+
+    asyncio.run(go())
+
+
+def test_dangerous_actions_are_refused_until_confirmed(monkeypatch):
+    """Reboot/recalibrate go through the Dangerous path; it is gated too."""
+    _seed_cache(_caps())
+    monkeypatch.setattr(app_mod, "Client", _warm_client(_times_out))
+
+    async def go():
+        app = app_mod.GivEnergyApp(
+            host="127.0.0.1", refresh_interval=3600, allow_writes=True
+        )
+        async with app.run_test() as pilot:
+            await pilot.pause(0.1)
+            panel = app.query_one(controls.ControlsPanel)
+            panel.post_message(
+                controls.ControlsPanel.Dangerous([object()], "reboot", "REBOOT", "?")
+            )
+            await pilot.pause(0.2)
+            assert len(app.screen_stack) == 1  # no confirmation modal
+            assert app.client.commands == []
+
+    asyncio.run(go())
+
+
+def test_readonly_session_does_not_retry_the_confirm(monkeypatch):
+    """Only write-enabled sessions need a confirmed topology, so read-only
+    ones keep the old single attempt at startup."""
+    _seed_cache(_caps())
+    client_cls = _warm_client(_times_out)
+    monkeypatch.setattr(app_mod, "Client", client_cls)
+
+    async def go():
+        app = app_mod.GivEnergyApp(
+            host="127.0.0.1", refresh_interval=3600, allow_writes=False
+        )
+        async with app.run_test() as pilot:
+            await pilot.pause(0.2)
+            app._periodic_refresh()
+            await pilot.pause(0.2)
+            assert len(client_cls.detect_priors) == 1
+
+    asyncio.run(go())
+
+
+def test_failing_confirm_warns_once_when_writes_enabled(monkeypatch, caplog):
+    """A confirm that keeps failing leaves the controls hidden; say so once at
+    WARNING rather than staying silent (or repeating every tick)."""
+    import logging
+
+    _seed_cache(_caps())
+    monkeypatch.setattr(app_mod, "Client", _warm_client(_times_out))
+
+    async def go():
+        app = app_mod.GivEnergyApp(
+            host="127.0.0.1", refresh_interval=3600, allow_writes=True
+        )
+        async with app.run_test() as pilot:
+            await pilot.pause(0.2)
+            app._periodic_refresh()
+            await pilot.pause(0.2)
+            app._periodic_refresh()
+            await pilot.pause(0.2)
+
+    with caplog.at_level(logging.WARNING, logger="givenergy_modbus"):
+        asyncio.run(go())
+    warnings = [r for r in caplog.records if "controls stay disabled" in r.message]
+    assert len(warnings) == 1
