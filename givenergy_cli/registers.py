@@ -16,6 +16,7 @@ from rich.table import Table
 from givenergy_modbus.client.client import Client
 from givenergy_modbus.exceptions import (
     CommunicationError,
+    ReadFailure,
     RefreshFailed,
     RefreshPartiallySucceeded,
 )
@@ -126,20 +127,21 @@ async def _capture(
     failure we still return whatever the plant captured up to that point."""
     client = Client(host=host, port=port, **client_kwargs(features))
     error: str | None = None
+    failures: list[ReadFailure] = []
     try:
         await client.connect()
         try:
             client.plant.capabilities = await client.detect(timeout=3.0)
-            await client.load_config(timeout=3.0, retries=2)
+            try:
+                await client.load_config(timeout=3.0, retries=2)
+            except RefreshPartiallySucceeded as exc:
+                # A missing config bank must not cost the telemetry refresh.
+                failures.extend(exc.failures)
             await client.refresh(timeout=3.0, retries=2)
         except TimeoutError:
             error = "timed out waiting for the inverter (returning partial data)"
         except RefreshPartiallySucceeded as exc:
-            failed = ", ".join(
-                f"0x{f.device_address:02x} {f.request_type}({f.base_register})"
-                for f in exc.failures
-            )
-            error = f"partial refresh — {len(exc.failures)} read(s) failed: {failed}"
+            failures.extend(exc.failures)
         except RefreshFailed:
             error = "all register reads failed — inverter may be offline (returning partial data)"
         except Exception as exc:  # noqa: BLE001
@@ -150,6 +152,12 @@ async def _capture(
         error = f"connection failed: {exc!r} (no data captured)"
     finally:
         await client.close()
+    if failures and error is None:
+        failed = ", ".join(
+            f"0x{f.device_address:02x} {f.request_type}({f.base_register})"
+            for f in failures
+        )
+        error = f"partial refresh — {len(failures)} read(s) failed: {failed}"
     return client.plant, error
 
 
