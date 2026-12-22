@@ -8,13 +8,12 @@ threshold, so the headline sentence and the diagram never disagree.
 
 from __future__ import annotations
 
+from givenergy_modbus.model.battery import Battery
+from givenergy_modbus.model.plant import Plant
 from rich.markup import escape
 from textual.app import ComposeResult
 from textual.containers import Horizontal
 from textual.widgets import Static
-
-from givenergy_modbus.model.battery import Battery
-from givenergy_modbus.model.plant import Plant
 
 from givenergy_cli.registers import _decode_batteries
 

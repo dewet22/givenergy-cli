@@ -461,7 +461,7 @@ class ControlsPanel(VerticalScroll):
             if kind is None:
                 return self.query_one(f"#{wid}")
             return self.query_one(f"#{wid}", kind)
-        except Exception:
+        except Exception:  # noqa: BLE001 — absent widget is an expected "no"
             return None
 
     # -- user actions → dispatched commands ------------------------------------

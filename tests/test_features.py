@@ -1,10 +1,9 @@
-import givenergy_cli.__main__ as cli
 import pytest
 import typer
+from givenergy_modbus.client.client import Client
 from typer.testing import CliRunner
 
-from givenergy_modbus.client.client import Client
-
+import givenergy_cli.__main__ as cli
 from givenergy_cli.features import (
     FEATURES,
     Feature,

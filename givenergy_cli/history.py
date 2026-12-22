@@ -17,15 +17,8 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Generic, TypeVar
 
 from givenergy_modbus.model.plant import Plant
-
-# History takes any record with an `at: datetime` attribute. We can't bound
-# the TypeVar to a Protocol of `at: datetime` cleanly: mypy refuses to treat
-# slotted frozen dataclasses as Protocol subtypes (a known interaction), so
-# we leave T unbound and access `.at` via getattr inside the class.
-T = TypeVar("T")
 
 
 def _first_field(obj: object, *names: str) -> float | None:
@@ -200,7 +193,11 @@ class EnergyCounters:
         return a + b + c
 
 
-class History(Generic[T]):
+# History takes any record with an `at: datetime` attribute. We can't bound
+# T to a Protocol of `at: datetime` cleanly: mypy refuses to treat slotted
+# frozen dataclasses as Protocol subtypes (a known interaction), so we leave
+# T unbound and access `.at` via getattr inside the class.
+class History[T]:
     """Bounded ring buffer of timestamped snapshots."""
 
     def __init__(self, maxlen: int = 240) -> None:

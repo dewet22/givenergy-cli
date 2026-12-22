@@ -2,9 +2,10 @@ import json
 import tempfile
 from pathlib import Path
 
-import givenergy_cli.__main__ as cli
 import pytest
 from typer.testing import CliRunner
+
+import givenergy_cli.__main__ as cli
 
 runner = CliRunner()
 
@@ -225,7 +226,7 @@ def test_mock_server_sentinel_forwarded(monkeypatch):
         ],
     )
     assert r.exit_code == 0, r.output
-    assert calls[0]["sentinels"] == [(0x11, HR, range(0, 2))]
+    assert calls[0]["sentinels"] == [(0x11, HR, range(2))]
     assert calls[0]["offset"] == 1000
 
 
@@ -538,8 +539,9 @@ def test_shell_live_aborts_on_empty_capture(monkeypatch):
 
 def test_snapshot_plant_reports_connection_failure(monkeypatch):
     """A connection failure comes back as an error string, never a raw OSError."""
-    import givenergy_cli.registers as registers
     from givenergy_modbus.model.plant import Plant
+
+    import givenergy_cli.registers as registers
 
     class _FailingClient:
         def __init__(self, host, port):
@@ -626,8 +628,9 @@ def test_snapshot_plant_reports_config_and_refresh_failures(monkeypatch):
 
 def test_snapshot_plant_keeps_config_failures_when_refresh_fails(monkeypatch):
     """A total telemetry failure still names the config reads that failed."""
-    import givenergy_cli.registers as registers
     from givenergy_modbus.exceptions import RefreshFailed
+
+    import givenergy_cli.registers as registers
 
     client = _capture_client(
         load_config_fails=True,

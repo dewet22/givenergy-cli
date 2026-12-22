@@ -2,15 +2,14 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal, TextIO
-from collections.abc import Callable
-
-from rich.console import Console
 
 from givenergy_modbus.client.client import Client
 from givenergy_modbus.exceptions import CommunicationError
+from rich.console import Console
 
 from givenergy_cli.features import client_kwargs
 from givenergy_cli.registers import _open_private, _silence_shutdown_noise
