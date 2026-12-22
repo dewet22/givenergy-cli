@@ -10,6 +10,11 @@ from rich.markup import escape
 
 from givenergy_cli.app import GivEnergyApp
 from givenergy_cli.capture import capture_frames
+from givenergy_cli.export_limit import (
+    ExportLimitError,
+    confirm_serial,
+    run_export_limit,
+)
 from givenergy_cli.features import FEATURES, resolve_features
 from givenergy_cli.mock import _parse_sentinel, _parse_spec_file, serve_mock
 from givenergy_cli.registers import (
@@ -70,6 +75,55 @@ def _require_host(ctx: typer.Context) -> str:
             "--host or GIVENERGY_HOST is required for this command."
         )
     return host
+
+
+@app.command()
+def set_export_limit(
+    ctx: typer.Context,
+    watts: int | None = typer.Argument(None, help="Requested export limit in watts."),
+    check: bool = typer.Option(False, "--check", help="Read the current setting only."),
+    dry_run: bool = typer.Option(
+        False, "--dry-run", help="Validate without sending a write."
+    ),
+    i_accept_the_risk: bool = typer.Option(
+        False,
+        "--i-accept-the-risk",
+        help="Acknowledge this unvalidated installer write.",
+    ),
+) -> None:
+    """Check or experimentally set the export limit on a single-phase Gen 3."""
+    if check and (watts is not None or dry_run):
+        raise typer.BadParameter("--check takes no wattage or --dry-run.")
+    if not check and watts is None:
+        raise typer.BadParameter("Provide a wattage or use --check.")
+    if not check and not i_accept_the_risk:
+        typer.echo(
+            "The inverter may reject the write, HR26 may not control export, and the "
+            "value may not survive reboot. Stay within your site's grid-connection "
+            "approval (G99 in Great Britain). Pass --i-accept-the-risk to continue.",
+            err=True,
+        )
+        raise typer.Exit(1)
+
+    live_write = not check and not dry_run
+    if live_write:
+        root_ctx = ctx.find_root()
+        host_source = root_ctx.get_parameter_source("host")
+        if host_source is None or host_source.name != "COMMANDLINE":
+            raise typer.BadParameter("A live write requires an explicit --host.")
+        port_source = root_ctx.get_parameter_source("port")
+        if port_source is not None and port_source.name == "ENVIRONMENT":
+            raise typer.BadParameter(
+                "Specify --port explicitly for a live write when GIVENERGY_PORT is set."
+            )
+
+    host = _require_host(ctx)
+    try:
+        serial = confirm_serial() if live_write else None
+        run_export_limit(host, ctx.obj["port"], watts, dry_run=dry_run, serial=serial)
+    except ExportLimitError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from None
 
 
 @app.command()

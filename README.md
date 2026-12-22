@@ -67,6 +67,30 @@ The plant topology is detected once and cached per host, so subsequent launches 
 | `l`       | Toggle the modbus log panel                                  |
 | `q`       | Quit                                                         |
 
+### `set-export-limit` on a single-phase Gen 3
+
+```bash
+uv run givenergy-cli --host HOST set-export-limit --check
+uv run givenergy-cli --host HOST set-export-limit WATTS --i-accept-the-risk --dry-run
+uv run givenergy-cli --host HOST set-export-limit WATTS --i-accept-the-risk
+```
+
+This command is for the [HR26 hardware trial](https://github.com/dewet22/givenergy-cli/issues/92).
+The inverter may reject the write, HR26 may not control actual grid export, and the
+value may not persist after reboot. Use a value within your site's grid-connection
+approval. Both the current and requested values must be between 1,000 W and the
+inverter's detected rated power for a write. `--check` can show values outside that range.
+
+The dry run validates the proposed write without sending it. A live write requires
+an explicit `--host` and prompts for the serial from the inverter label without
+echoing it. If you have set `GIVENERGY_PORT`, also pass `--port` explicitly.
+The command sends one write and checks a fresh register read. If verification fails,
+run `--check` before deciding whether to write the recorded original value back.
+
+For the [Modbus issue](https://github.com/dewet22/givenergy-modbus/issues/423), record
+the before and after HR26 readings, whether measured export exceeded the old cap
+with surplus available, and what `--check` reports after reboot.
+
 ### `capture` — record wire frames for a bug report
 
 ```bash
