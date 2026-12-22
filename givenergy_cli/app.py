@@ -1036,6 +1036,11 @@ class GivEnergyApp(App):
         self._port = port
         self._redetect = redetect
         self._allow_writes = allow_writes
+        # A warm start paints from the cached topology before the hinted
+        # re-detect has confirmed it. Until it has, the cache may describe a
+        # different inverter than the one at this address, so write-enabled
+        # sessions hold back the controls (#98).
+        self._unconfirmed_topology: PlantCapabilities | None = None
         self.client = Client(host=host, port=port, **client_kwargs(features))
         self.refresh_interval = refresh_interval
         self.log_level = getattr(logging, log_level.upper(), logging.WARNING)
@@ -1106,9 +1111,13 @@ class GivEnergyApp(App):
                 # _record_refresh tolerates the partial (rather than aborting the
                 # branch) and the confirm always runs.
                 self.client.plant.capabilities = cached
-                await self.client.load_config()
-                await self._record_refresh(modbus_logger)
-                await self._confirm_topology(cached, modbus_logger)
+                self._unconfirmed_topology = cached
+                try:
+                    await self.client.load_config()
+                    await self._record_refresh(modbus_logger)
+                finally:
+                    # Even a failed config read mustn't skip the confirm.
+                    await self._confirm_topology(cached, modbus_logger)
             else:
                 # Cold start: full probe, then persist for next time.
                 self.query_one(ConnectionStatus).connected = "probing"
@@ -1149,6 +1158,7 @@ class GivEnergyApp(App):
         ``--redetect`` after adding hardware."""
         try:
             await self.client.detect(prior=prior)
+            self._unconfirmed_topology = None
         except PlantTopologyMismatch as exc:
             logger.warning(
                 "plant topology changed since last run — adopting new layout"
@@ -1157,6 +1167,7 @@ class GivEnergyApp(App):
             # and repaint against it so the UI isn't left on the stale topology.
             self.client.plant.capabilities = exc.actual
             capabilities_cache.save(self._host, self._port, exc.actual)
+            self._unconfirmed_topology = None
             await self.client.load_config()
             await self._record_refresh(logger)
         except (CommunicationError, TimeoutError) as exc:
@@ -1182,6 +1193,10 @@ class GivEnergyApp(App):
                     return
                 finally:
                     self._reconnecting = False
+            if self._unconfirmed_topology is not None:
+                await self._confirm_topology(
+                    self._unconfirmed_topology, logging.getLogger("givenergy_modbus")
+                )
             if full:
                 await self.client.load_config()
             await self.client.refresh()
@@ -1235,7 +1250,13 @@ class GivEnergyApp(App):
         self.query_one(EnergyBalance).refresh_from(plant)
         self.query_one(InverterPanel).refresh_from(plant)
         self.query_one(BatteryPanel).refresh_from(plant)
-        self.query_one(ControlsPanel).refresh_from(plant)
+        if self._controls_ready():
+            self.query_one(ControlsPanel).refresh_from(plant)
+
+    def _controls_ready(self) -> bool:
+        """Read-only sessions paint controls from the cache straight away; a
+        write-enabled one waits until the topology has been confirmed."""
+        return not self._allow_writes or self._unconfirmed_topology is None
 
     def _tick_status_bar(self) -> None:
         status = self.query_one(ConnectionStatus)
@@ -1313,7 +1334,7 @@ class GivEnergyApp(App):
 
     @on(ControlsPanel.Apply)
     def _on_control_apply(self, message: ControlsPanel.Apply) -> None:
-        if not self._allow_writes:
+        if not self._allow_writes or not self._controls_ready():
             return
         # Freeze the control until the write resolves, so the 1 s read-back
         # doesn't briefly flip it back to the pre-write value.
@@ -1322,7 +1343,7 @@ class GivEnergyApp(App):
 
     @on(ControlsPanel.Dangerous)
     async def _on_control_dangerous(self, message: ControlsPanel.Dangerous) -> None:
-        if not self._allow_writes:
+        if not self._allow_writes or not self._controls_ready():
             return
         confirmed = await self.push_screen_wait(
             ConfirmModal(message.prompt, message.token)

@@ -362,3 +362,203 @@ def test_readback_does_not_emit_write(monkeypatch):
             assert app.client.commands == [], "read-back must not emit a write"
 
     asyncio.run(go())
+
+
+# --- write gate: no controls until the topology is confirmed (#98) -------------
+
+
+def _warm_client(confirm):
+    """A FakeClient on the warm-start path whose hinted re-detect (detect with a
+    prior) runs *confirm*: return caps, or raise to simulate a failed check."""
+
+    class _Client(FakeClient):
+        detect_priors: list = []
+
+        async def detect(self, *, prior=None, **kw):
+            if prior is not None:
+                type(self).detect_priors.append(prior)
+                return await confirm(self, prior)
+            return _caps()
+
+    return _Client
+
+
+async def _times_out(client, prior):
+    raise TimeoutError
+
+
+async def _confirms(client, prior):
+    return prior
+
+
+def _seed_cache(caps):
+    from givenergy_cli import capabilities_cache
+
+    capabilities_cache.save("127.0.0.1", 8899, caps)
+
+
+def test_warm_start_holds_controls_until_topology_confirmed(monkeypatch):
+    """With writes enabled, a cached topology alone never builds the controls
+    or lets a write through: the hinted re-detect has to confirm it first."""
+    _seed_cache(_caps())
+    monkeypatch.setattr(app_mod, "Client", _warm_client(_times_out))
+
+    async def go():
+        app = app_mod.GivEnergyApp(
+            host="127.0.0.1", refresh_interval=3600, allow_writes=True
+        )
+        async with app.run_test() as pilot:
+            await pilot.pause(0.1)
+            app._update_panels()
+            await pilot.pause(0.2)
+            assert not app.query("#enable-charge")
+            assert app.query("#confirming-hint")
+            panel = app.query_one(controls.ControlsPanel)
+            panel.post_message(
+                controls.ControlsPanel.Apply([object()], "x", "enable-charge")
+            )
+            await pilot.pause(0.2)
+            assert app.client.commands == []
+
+    asyncio.run(go())
+
+
+def test_warm_start_releases_controls_once_confirmed(monkeypatch):
+    _seed_cache(_caps())
+    monkeypatch.setattr(app_mod, "Client", _warm_client(_confirms))
+
+    async def go():
+        app = app_mod.GivEnergyApp(
+            host="127.0.0.1", refresh_interval=3600, allow_writes=True
+        )
+        async with app.run_test() as pilot:
+            await pilot.pause(0.1)
+            app._update_panels()
+            await pilot.pause(0.2)
+            switch = app.query_one("#enable-charge", Switch)
+            assert not switch.disabled
+            assert not app.query("#confirming-hint")
+
+    asyncio.run(go())
+
+
+def test_failed_confirm_is_retried_by_the_periodic_refresh(monkeypatch):
+    """A confirm that fails at startup is retried on the next refresh tick, and
+    the controls appear once it succeeds."""
+    _seed_cache(_caps())
+    attempts = []
+
+    async def fails_then_confirms(client, prior):
+        attempts.append(prior)
+        if len(attempts) == 1:
+            raise TimeoutError
+        return prior
+
+    monkeypatch.setattr(app_mod, "Client", _warm_client(fails_then_confirms))
+
+    async def go():
+        app = app_mod.GivEnergyApp(
+            host="127.0.0.1", refresh_interval=3600, allow_writes=True
+        )
+        async with app.run_test() as pilot:
+            await pilot.pause(0.1)
+            app._update_panels()
+            await pilot.pause(0.1)
+            assert not app.query("#enable-charge")
+            app._periodic_refresh()
+            await pilot.pause(0.2)
+            app._update_panels()
+            await pilot.pause(0.2)
+            assert len(attempts) == 2
+            assert app.query("#enable-charge")
+
+    asyncio.run(go())
+
+
+def test_partial_config_at_warm_start_still_confirms(monkeypatch):
+    """A partial load_config on the warm path must not skip the topology
+    confirm (it used to abort startup before _confirm_topology ran)."""
+    from givenergy_modbus.exceptions import RefreshPartiallySucceeded
+
+    _seed_cache(_caps())
+    base = _warm_client(_confirms)
+
+    class _Client(base):
+        async def load_config(self, **kw):
+            raise RefreshPartiallySucceeded(
+                "1 read failed",
+                plant=self.plant,
+                failures=[],
+                cause=ExceptionGroup("r", [TimeoutError()]),
+            )
+
+    monkeypatch.setattr(app_mod, "Client", _Client)
+
+    async def go():
+        app = app_mod.GivEnergyApp(
+            host="127.0.0.1", refresh_interval=3600, allow_writes=True
+        )
+        async with app.run_test() as pilot:
+            await pilot.pause(0.2)
+            assert base.detect_priors == [_caps()]
+            app._update_panels()
+            await pilot.pause(0.2)
+            assert app.query("#enable-charge")
+
+    asyncio.run(go())
+
+
+def test_changed_topology_builds_controls_from_the_confirmed_layout(monkeypatch):
+    """The reviewer's scenario: the cache says single-phase but the inverter at
+    that address is now three-phase. Panels paint while the confirm is still in
+    flight, and the controls must wait for it, so no single-phase write surface
+    ever appears."""
+    from givenergy_modbus.exceptions import PlantTopologyMismatch
+
+    _seed_cache(_caps("HYBRID"))
+    actual = _caps("HYBRID_3PH")
+    release = asyncio.Event()
+
+    async def mismatches_later(client, prior):
+        await release.wait()
+        client.plant.capabilities = None
+        raise PlantTopologyMismatch("changed", prior=prior, actual=actual)
+
+    monkeypatch.setattr(app_mod, "Client", _warm_client(mismatches_later))
+
+    async def go():
+        app = app_mod.GivEnergyApp(
+            host="127.0.0.1", refresh_interval=3600, allow_writes=True
+        )
+        async with app.run_test() as pilot:
+            await pilot.pause(0.1)
+            app._update_panels()  # a paint tick lands mid-confirm
+            await pilot.pause(0.2)
+            assert not app.query("#enable-charge")
+            release.set()
+            await pilot.pause(0.2)
+            app._update_panels()
+            await pilot.pause(0.2)
+            assert not app.query("#enable-charge")
+            assert app.query("#unsupported-note")
+
+    asyncio.run(go())
+
+
+def test_readonly_warm_start_still_paints_controls_from_cache(monkeypatch):
+    """Read-only sessions can't write, so they keep painting from the cache
+    straight away even while the confirm is outstanding."""
+    _seed_cache(_caps())
+    monkeypatch.setattr(app_mod, "Client", _warm_client(_times_out))
+
+    async def go():
+        app = app_mod.GivEnergyApp(
+            host="127.0.0.1", refresh_interval=3600, allow_writes=False
+        )
+        async with app.run_test() as pilot:
+            await pilot.pause(0.1)
+            app._update_panels()
+            await pilot.pause(0.2)
+            assert app.query_one("#enable-charge", Switch).disabled
+
+    asyncio.run(go())

@@ -306,6 +306,12 @@ class ControlsPanel(VerticalScroll):
                 "Relaunch with  --allow-writes  to send commands to the inverter.",
                 id="writes-hint",
             )
+        else:
+            yield Label(
+                "Confirming the inverter's topology — controls appear once it's "
+                "confirmed.",
+                id="confirming-hint",
+            )
         # The control rows are built once capabilities are known (slot count
         # depends on the model); see _build().
         yield Vertical(id="controls-body")
@@ -326,6 +332,7 @@ class ControlsPanel(VerticalScroll):
         """Construct the control rows for the detected topology (once). Widgets
         are constructed `disabled` in read-only mode — disabling them *after*
         mount wouldn't take, since they aren't queryable until the pump runs."""
+        self.query("#confirming-hint").remove()
         body = self.query_one("#controls-body", Vertical)
         if not is_supported(caps):
             body.mount(
