@@ -11,7 +11,7 @@ def test_parse_sentinel_valid():
     dev, bank, rng = _parse_sentinel("0x11:HR:0-119")
     assert dev == 0x11
     assert bank is HR
-    assert rng == range(0, 120)
+    assert rng == range(120)
 
 
 def test_parse_sentinel_decimal_device_and_lowercase_bank():

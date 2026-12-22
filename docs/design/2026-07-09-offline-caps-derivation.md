@@ -48,7 +48,9 @@ if caches:
     except CommunicationError:
         # No inverter identity register (HR(0)@0x11) in this dump — e.g. a partial
         # range probe of new hardware. Fall back to raw registers, which are the point.
-        logger.debug("capture %s lacks an identity register; capabilities not derived", path)
+        logger.debug(
+            "capture %s lacks an identity register; capabilities not derived", path
+        )
         return _build_plant(caches, capabilities=None)
 raise ValueError(f"not a recognised plant export or probe dump: {path}")
 ```

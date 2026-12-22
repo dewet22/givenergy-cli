@@ -31,7 +31,7 @@ givenergy-cli = "givenergy_cli.__main__:app"
 [dependency-groups]
 dev = [
     "pytest>=9.0.0,<10.0.0",
-    "ruff>=0.15.12,<0.16.0",
+    "ruff>=0.17.8,<0.18.0",
 ]
 
 [build-system]
@@ -40,3 +40,18 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["givenergy_cli"]
+
+[tool.ruff.lint]
+# Explicit so ruff's default rule set can't change under us between releases.
+# E4/E7/E9/F were ruff's defaults before 0.16; the rest are picked additions.
+# BLE enforces the `# noqa: BLE001` convention on broad excepts.
+select = ["E4", "E7", "E9", "F", "I", "B", "BLE", "PIE", "UP", "RUF100"]
+
+[tool.ruff.lint.flake8-bugbear]
+# typer declares CLI options as call defaults by design.
+extend-immutable-calls = ["typer.Option", "typer.Argument"]
+
+[tool.ruff.lint.per-file-ignores]
+# History reads `.at` via getattr on purpose: T is unbound (see the comment on
+# the class), so attribute access wouldn't type-check.
+"givenergy_cli/history.py" = ["B009"]

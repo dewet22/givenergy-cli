@@ -9,10 +9,6 @@ from contextlib import contextmanager
 from enum import Enum
 from pathlib import Path
 
-from rich.console import Console
-from rich.markup import escape
-from rich.table import Table
-
 from givenergy_modbus.client.client import Client
 from givenergy_modbus.exceptions import (
     CommunicationError,
@@ -20,7 +16,6 @@ from givenergy_modbus.exceptions import (
     RefreshFailed,
     RefreshPartiallySucceeded,
 )
-from givenergy_modbus.model.register import Converter
 from givenergy_modbus.model.battery import Battery, BatteryRegisterGetter
 from givenergy_modbus.model.ems import Ems
 from givenergy_modbus.model.gateway import GatewayV1, GatewayV2
@@ -29,13 +24,16 @@ from givenergy_modbus.model.inverter import SinglePhaseInverter
 from givenergy_modbus.model.inverter_threephase import ThreePhaseInverter
 from givenergy_modbus.model.meter import Meter
 from givenergy_modbus.model.plant import Plant, PlantCapabilities
-from givenergy_modbus.model.register import Register
+from givenergy_modbus.model.register import Converter, Register
 from givenergy_modbus.model.register_cache import (
     RegisterCache,
     parse_compact,
     to_compact,
 )
 from givenergy_modbus.pdu import ReadHoldingRegistersRequest, ReadInputRegistersRequest
+from rich.console import Console
+from rich.markup import escape
+from rich.table import Table
 
 from givenergy_cli.features import client_kwargs
 
@@ -107,7 +105,7 @@ def _open_private(path: Path):
         if hasattr(os, "fchmod"):
             os.fchmod(fd, 0o600)
         return os.fdopen(fd, "w")
-    except Exception:  # noqa: BLE001 — don't leak the fd if fchmod/fdopen fails
+    except Exception:
         os.close(fd)
         raise
 

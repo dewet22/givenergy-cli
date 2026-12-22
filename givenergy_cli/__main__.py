@@ -1,13 +1,12 @@
 import contextlib
 import os
-from enum import Enum
+from enum import StrEnum
 from pathlib import Path
 
 import typer
+from givenergy_modbus.model.plant import Plant
 from rich.console import Console
 from rich.markup import escape
-
-from givenergy_modbus.model.plant import Plant
 
 from givenergy_cli.app import GivEnergyApp
 from givenergy_cli.capture import capture_frames
@@ -31,7 +30,7 @@ def _parse_int(value: str | int) -> int:
     return int(value, 0)  # base-0 auto-detects the 0x / 0o / 0b prefix
 
 
-class LogLevel(str, Enum):
+class LogLevel(StrEnum):
     DEBUG = "DEBUG"
     INFO = "INFO"
     WARNING = "WARNING"
@@ -172,7 +171,7 @@ def capture(
     )
 
 
-class RegisterType(str, Enum):
+class RegisterType(StrEnum):
     HR = "hr"
     IR = "ir"
 

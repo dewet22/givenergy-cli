@@ -6,6 +6,15 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Any, ClassVar
 
+from givenergy_modbus.client.client import Client
+from givenergy_modbus.exceptions import (
+    CommunicationError,
+    PlantTopologyMismatch,
+    RefreshFailed,
+    RefreshPartiallySucceeded,
+)
+from givenergy_modbus.model.inverter import SinglePhaseInverter
+from givenergy_modbus.model.plant import Plant, PlantCapabilities
 from rich.markup import escape
 from textual import on, work
 from textual.app import App, ComposeResult
@@ -24,16 +33,6 @@ from textual.widgets import (
     TabbedContent,
     TabPane,
 )
-
-from givenergy_modbus.client.client import Client
-from givenergy_modbus.exceptions import (
-    CommunicationError,
-    PlantTopologyMismatch,
-    RefreshFailed,
-    RefreshPartiallySucceeded,
-)
-from givenergy_modbus.model.inverter import SinglePhaseInverter
-from givenergy_modbus.model.plant import Plant, PlantCapabilities
 
 from givenergy_cli import capabilities_cache
 from givenergy_cli.controls import ConfirmModal, ControlsPanel, Requests
@@ -220,7 +219,7 @@ class BatteryPanel(PlantPanel):
     def refresh_from(self, plant: Plant) -> None:
         try:
             soc = plant.inverter.battery_soc
-        except Exception:
+        except Exception:  # noqa: BLE001 — flaky decode; skip the bar this tick
             return
         if soc is not None:
             self.query_one(ProgressBar).update(progress=soc)
