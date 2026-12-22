@@ -37,17 +37,11 @@ Do not use `uvx`, system-installed binaries, or `pip` for project tooling — ev
 
 ## Pre-commit hooks
 
-Hooks run automatically on `git commit` via **`prek`** (a Rust pre-commit framework), configured in `prek.toml` — not `.pre-commit-config.yaml`. Run them manually with `prek run`. The set includes ruff (`--fix`) + ruff-format, mypy, bandit (`--exclude=tests`), codespell, and the pre-commit-hooks/pygrep batteries. Fix failures rather than skipping hooks (`--no-verify`). If a commit fails due to a hook, fix the issue and create a new commit — do not amend the previous one.
+Hooks run on `git commit` via **`prek`** (a Rust pre-commit framework), configured in `prek.toml` — not `.pre-commit-config.yaml`. They only fire once installed in the clone with `prek install`. Run them manually with `prek run`. The set includes ruff (`--fix`) + ruff-format, mypy, bandit (`--exclude=tests`), codespell, and the pre-commit-hooks/pygrep batteries. Fix failures rather than skipping hooks (`--no-verify`). If a commit fails due to a hook, fix the issue and create a new commit — do not amend the previous one.
 
 Two hooks have bitten us before:
 - **`name-tests-test --django`** requires test files to be named `test_*.py` (not `*_test.py`).
 - **`codespell`** flags `hass` → `hash`; project-specific terms are allow-listed in `.codespellrc` — add to `ignore-words-list` there rather than rewording legitimate uses.
-
-## Commits and branches
-
-- Conventional commits: `feat:`, `fix:`, `build:`, `docs:`, `refactor:`, `chore:`, etc.
-- One logical change per commit.
-- Git worktrees go under `.claude/worktrees/<name>/` — not `/tmp` or outside the project root.
 
 ## Releases
 
@@ -63,42 +57,6 @@ The workflow handles versioning, CHANGELOG generation, tagging, building, and pu
 uv run python scripts/release.py generate <next-version> --preview
 ```
 
-For multi-commit work accumulated on `main`, prefer a PR-based review flow over a direct release.
-
-## GitHub identity — bot vs your voice
-
-GitHub interactions split into two identities. The rule of thumb: **anything that
-publishes prose as the user goes out under their keyring auth; mechanical, structural,
-and read-only actions go out under the automation bot.**
-
-- **Git pushes are unaffected** — git uses SSH, so commits/pushes always go under the
-  user's key regardless of token. This split only governs `gh` / `gh api` calls.
-- `gh` token precedence is `GH_TOKEN` > `GITHUB_TOKEN` > keyring.
-- Bot identity is `dewet22-claude`; the user's keyring identity is `dewet22`.
-
-**Bot identity (autonomous)** — prefix with `source "$CLAUDE_CONFIG_DIR/gh-env" &&` to
-load the bot `GH_TOKEN`, e.g. `source "$CLAUDE_CONFIG_DIR/gh-env" && gh pr merge 35`. Covers:
-- All reads: `gh pr checks/view/list/diff`, `gh run list/view/watch`, `gh api` GETs,
-  `gh issue/release/repo view/list`, `gh search`
-- `gh workflow run` (release trigger)
-- `gh pr merge`
-- Resolving review threads (GraphQL `resolveReviewThread`)
-- Labels (`gh label`, `gh pr edit --add-label`)
-
-**Your voice (the user)** — force keyring auth by prefixing with
-`env -u GH_TOKEN -u GITHUB_TOKEN gh …`, so it pins to the user regardless of any bot
-token in the environment. Covers anything that authors prose as the user:
-- Review-thread replies (`gh api …/comments/…/replies`)
-- `gh pr comment` / `gh issue comment`
-- PR review submissions (`gh pr review`)
-- `gh pr create` (title/body are prose authored as the user)
-- `gh issue create`, closing with a comment
-- Editing PR/issue descriptions
-
-The bot token lives at `$CLAUDE_CONFIG_DIR/gh-env` (`export GH_TOKEN=…`) and needs `repo`
-(read, merge, labels) and `workflow` (trigger releases) scopes. This is a shared
-cross-agent convention — the modbus and hass agents follow the same split.
-
 ## Python version notes
 
 The project targets Python 3.14+. Unparenthesised multi-exception catch is valid syntax at this baseline:
@@ -111,7 +69,7 @@ Ruff will enforce this form. Ignore reviewer suggestions to parenthesise it.
 
 ## Codebase conventions
 
-- Broad `except Exception` clauses should carry `# noqa: BLE001` to match the project convention.
+- Broad `except Exception` clauses carry `# noqa: BLE001` with a short reason; ruff's `BLE` rules enforce it.
 - The `_silence_shutdown_noise()` context manager in `registers.py` must wrap any `asyncio.run()` call that closes a `Client` — the modbus shutdown emits noisy CRITICAL log lines otherwise.
 - Client lifecycle: always close in a `try/finally` block.
 
